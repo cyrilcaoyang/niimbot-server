@@ -1,6 +1,6 @@
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -138,3 +138,21 @@ class PowerInfo(BaseModel):
 class PowerSetting(StrictModel):
     shutdown_index: int = Field(ge=1, le=4)
     expected_current_index: int = Field(ge=1, le=4)
+
+
+class TemplateInfo(StrictModel):
+    name: str
+    description: str
+    min_width_px: int
+    min_height_px: int
+    fields_schema: dict[str, Any]
+
+
+class RenderRequest(StrictModel):
+    """Measured stock plus the template's fields; see ``fields_schema`` from ``GET /templates``."""
+
+    width_mm: float = Field(gt=0, le=100)
+    length_mm: float = Field(gt=0, le=300)
+    fields: dict[str, Any]
+    copies: int = Field(default=1, ge=1, le=20)
+    density: int = Field(default=3, ge=1, le=5)

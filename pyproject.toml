@@ -10,8 +10,12 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "GPL-3.0-only"
 dependencies = [
-  "fastapi>=0.115,<1", "uvicorn>=0.30,<1", "pillow>=11,<13",
-  "bleak>=1.0,<2", "sdl-lab-contract",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+  "pillow>=11,<13",
+  "bleak>=1.0,<2",
+  "sdl-lab-contract",
+  "qrcode>=8,<9",
 ]
 
 [project.optional-dependencies]

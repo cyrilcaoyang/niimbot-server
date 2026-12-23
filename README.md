@@ -85,6 +85,28 @@ a new connection or accepted print clears it. Optional paper query timeout prese
 RFID data and closes the link; reconnect explicitly. RFID failures return
 `label_query_failed` and close the link. There are no automatic retries.
 
+## Label templates
+
+`GET /templates` lists stored layouts; `POST /templates/{name}/render` returns a prepared
+label and its approval digest for review. Rendering needs no claim and never touches the
+printer. Printing is unchanged: a human reviews the preview, then the label's `request` is
+submitted once through the claimed `printer.print`.
+
+```python
+rendered = await printer.render_template(
+    "sample_v1",
+    {"sample_id": "S-0001", "user": "A. Chemist", "state": "Solid", "quantity": "25 mg"},
+    width_mm=50,
+    length_mm=30,
+)
+```
+
+`sample_v1` is a 50 x 30 mm B1 sample label: AC mark, user, date, bold sample ID, optional
+project/experiment, QR code of the ID, optional state/storage/quantity and a box for a
+hand-drawn structure. Field rules and refusals are in the
+[operating guide](src/niimbot_server/agent-guide.md#label-templates). Add a layout by
+registering a `Template` in `src/niimbot_server/templates.py` with tests.
+
 ## B1 profile
 
 Experimental `b1` selects a 384-dot head at 203 dpi, density 1–5 and the B1 print sequence.
