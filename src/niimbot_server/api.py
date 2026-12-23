@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import FastAPI, Header, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from pydantic import ValidationError
 from sdl_lab_contract import ClaimResponse, EquipmentStatus, HealthResponse, ProbeResponse
 
 from .models import (
@@ -19,12 +20,23 @@ from .models import (
     PrintRequest,
     ReconcileRequest,
     Refusal,
+    RenderRequest,
     Settings,
+    StrictModel,
+    TemplateInfo,
 )
+from .printing import PreparedLabel
 from .service import Refused, Service
+from .templates import TEMPLATES, render_template
 
 Token = Annotated[str | None, Header(alias="X-Claim-Token")]
 ERRORS = {code: {"model": Refusal} for code in (401, 409, 412, 423, 503)}
+
+
+class RenderedLabel(StrictModel):
+    template: str
+    approval_sha256: str  # Digest of ``label``; what a human approves after seeing the PNG.
+    label: PreparedLabel
 
 
 class BodyLimit:
@@ -180,6 +192,52 @@ def create_app(settings: Settings | None = None, driver=None):
         """Operator observation only. Never retransmits the job or changes the printer."""
         return request.app.state.service.reconcile(body, token)
 
+    @app.get("/templates", response_model=list[TemplateInfo])
+    def templates():
+        """Named label layouts and their field schemas. No printer I/O."""
+        return [
+            TemplateInfo(
+                name=t.name,
+                description=t.description,
+                min_width_px=t.min_width_px,
+                min_height_px=t.min_height_px,
+                fields_schema=t.fields.model_json_schema(),
+            )
+            for t in TEMPLATES.values()
+        ]
+
+    @app.post(
+        "/templates/{name}/render",
+        response_model=RenderedLabel,
+        responses={400: {"model": Refusal}, 404: {"model": Refusal}},
+    )
+    def render(name: str, body: RenderRequest):
+        """Render a preview for human review. Needs no claim and never contacts the printer.
+
+        The returned label is prepared only: review the PNG, then submit its ``request``
+        once through the claimed ``printer.print`` under an approved execution context.
+        """
+        if name not in TEMPLATES:
+            raise Refused(404, "not_found", "Template not found")
+        try:
+            label = render_template(
+                settings,
+                name,
+                body.fields,
+                body.width_mm,
+                body.length_mm,
+                copies=body.copies,
+                density=body.density,
+            )
+        except ValidationError as exc:
+            detail = "; ".join(
+                f"{'.'.join(map(str, e['loc'])) or 'fields'}: {e['msg']}" for e in exc.errors()
+            )
+            raise Refused(400, "invalid_fields", detail) from exc
+        except ValueError as exc:
+            raise Refused(400, "invalid_label", str(exc)) from exc
+        return RenderedLabel(template=name, approval_sha256=label.digest(), label=label)
+
     @app.get("/agent-docs", response_class=PlainTextResponse)
     def guide():
         return PlainTextResponse(
@@ -191,7 +249,7 @@ def create_app(settings: Settings | None = None, driver=None):
     def index():
         return (
             "# Niimbot server\n- [Guide](/agent-docs)\n"
-            "- [OpenAPI](/openapi.json)\n- [Swagger](/docs)\n"
+            "- [OpenAPI](/openapi.json)\n- [Swagger](/docs)\n- [Label templates](/templates)\n"
         )
 
     @app.get("/docs/agent")
@@ -202,7 +260,11 @@ def create_app(settings: Settings | None = None, driver=None):
             "model": settings.model_name,
             "protocol_version": "1.2",
             "scope": "Single experimental label printer",
-            "links": {"guide": "/agent-docs", "openapi": "/openapi.json"},
+            "links": {
+                "guide": "/agent-docs",
+                "openapi": "/openapi.json",
+                "templates": "/templates",
+            },
             "agent_boundary": [
                 "Use lab-skills and authorized plans; claims are not approval",
                 "Never retry an uncertain print or reconcile without a human",

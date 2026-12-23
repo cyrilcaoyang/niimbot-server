@@ -41,6 +41,25 @@ class NiimbotClient:
         job_id = UUID(str(job_id))
         return await self.client._fetch_envelope(f"/jobs/{job_id}", Job, label="job")
 
+    async def templates(self):
+        """Named label layouts and their field schemas. Needs no claim; no printer I/O."""
+        return await self.client.command("/templates", method="GET")
+
+    async def render_template(self, name, fields, width_mm, length_mm, *, copies=1, density=3):
+        """Render a preview for human review. Needs no claim and submits nothing.
+
+        Returns ``{template, approval_sha256, label}``. Print only by passing
+        ``label["request"]`` to ``print_label`` once a human has approved that exact PNG.
+        """
+        body = {
+            "width_mm": width_mm,
+            "length_mm": length_mm,
+            "fields": fields,
+            "copies": copies,
+            "density": density,
+        }
+        return await self.client.command(f"/templates/{name}/render", body)
+
     async def disconnect(self):
         return await self.command("printer.disconnect", "/control/disconnect")
 

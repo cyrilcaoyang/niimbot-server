@@ -9,6 +9,7 @@ from niimbot_server.sdk import NiimbotClient, skill_definitions
 pytest.importorskip("lab_skills", reason="Optional: run with the lab-skills checkout on PYTHONPATH")
 
 from lab_skills.claims import ClaimManager  # noqa: E402
+from lab_skills.exceptions import BadRequest  # noqa: E402
 from lab_skills.registry import EquipmentEntry, Registry  # noqa: E402
 from lab_skills.session import LabSession  # noqa: E402
 
@@ -38,6 +39,9 @@ async def test_real_sdk_claims_discovery_and_wrapper(tmp_path):
                 stock = await printer.label_info()
                 assert stock["simulated"] and stock["rfid"]["barcode"] == "SIMULATED"
                 assert "printer.print" in (await client.status()).allowed_actions
+                assert [t["name"] for t in await printer.templates()] == ["sample_v1"]
+                with pytest.raises(BadRequest, match="needs at least"):
+                    await printer.render_template("sample_v1", {"sample_id": "S-1"}, 12.5, 30)
                 result = await printer.print_label(request())
                 await app.state.service.task
                 assert app.state.service.journal.get(result["job_id"]).state == "simulated"

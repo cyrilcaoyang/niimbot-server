@@ -34,6 +34,28 @@ of label content. The fork's two-second sleep is not used as evidence of complet
 Activity is unknown during transmission, running only after observed progress, idle after
 completion. Simulator outcomes remain explicitly simulated and must not enter real run records.
 
+## Label templates
+
+`GET /templates` lists named layouts with a JSON schema of their fields.
+`POST /templates/{name}/render` takes `{width_mm, length_mm, fields, copies, density}` and
+returns `{template, approval_sha256, label}`. Both need no claim and never contact the
+printer, the journal or Bluetooth; use `NiimbotClient.templates()` / `render_template()`.
+Rendering is preparation, not printing and not approval. Decode `label.request.png_base64`,
+have a human review that exact image and digest, then submit `label.request` once through
+the claimed `printer.print`. Every render has a new job ID: re-rendering to replace an
+uncertain job is a new physical print, so reconcile first.
+
+`sample_v1` (B1, 50 x 30 mm stock; needs at least 384 x 232 dots): AC mark, user, date,
+bold human-readable `sample_id`, optional `project` and `experiment`, a QR code at top
+right, optional `state` / `storage` / `quantity` at bottom right, and an empty box for a
+hand-drawn structure. Only `sample_id` is required; `date` defaults to the service host's
+local date. Each text field is one line of at most 48 characters. The QR encodes
+`qr_payload`, or `sample_id` when omitted; encode a record identifier, not record data.
+Text that cannot fit legibly, an over-long QR payload, stock that is too small and unknown
+fields are refused (400 `invalid_label` / `invalid_fields`); nothing is silently truncated.
+The label asserts what the caller typed: it does not check that a sample ID exists in
+BitacoraDB, and characters missing from the built-in font print as empty boxes.
+
 ## Label information
 
 `printer.label_info` is an explicit, claimed, serialized query via NiimbotClient.
@@ -60,6 +82,7 @@ the printer stops already buffered work. A single service process owns each jour
 
 HTTP refusals are `{detail, code, required_actions}`; 423 missing/invalid control token,
 401 lost heartbeat claim, 409 claim/job conflict, 412 precondition refusal, 400 invalid image,
+label or template fields, 404 unknown job or template,
 413 body too large, 422 schema validation, 503 connection/scan/label-query failure.
 `allowed_actions` uses the same operational preconditions as control endpoints; claims
 remain an additional caller-specific requirement. A refusal never sets `last_error`.
@@ -78,8 +101,8 @@ stop command for this printer. No alternate protocol is tried after a failed pri
 
 ## Integration
 
-`/docs`, `/openapi.json`, `/agent-docs`, `/llms.txt`, `/docs/agent`, `/plans/actions`
-provide documentation/discovery. See README for the optional NiimbotClient wrapper and
+`/docs`, `/openapi.json`, `/agent-docs`, `/llms.txt`, `/docs/agent`, `/plans/actions`,
+`/templates` provide documentation/discovery. See README for the optional NiimbotClient wrapper and
 skill definitions. Existing production registry/catalog remain unchanged until reviewed.
 
 ## B1 power policy
