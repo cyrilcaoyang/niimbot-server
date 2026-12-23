@@ -199,6 +199,7 @@ def create_app(settings: Settings | None = None, driver=None):
             TemplateInfo(
                 name=t.name,
                 description=t.description,
+                revised=t.revised,
                 min_width_px=t.min_width_px,
                 min_height_px=t.min_height_px,
                 fields_schema=t.fields.model_json_schema(),

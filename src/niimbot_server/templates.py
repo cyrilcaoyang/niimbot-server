@@ -10,11 +10,11 @@ import io
 from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.resources import files
-from typing import Annotated
+from typing import Annotated, Literal
 
 import qrcode
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import StringConstraints
+from pydantic import StringConstraints, field_validator
 
 from .models import StrictModel
 from .printing import canvas_size, prepare
@@ -27,35 +27,65 @@ Line = Annotated[
     ),
 ]
 MARGIN = 6
+BOX_WIDTH = 176  # dots; the structure window is about 22 mm wide
 QR_SIDE = 100  # dots available to the code, quiet zone included
+# Printed in the label footer. Bump the version and the date whenever the layout changes.
+SAMPLE_NAME = "SDL2_Samples_v2"
+SAMPLE_REVISED = "2026-12-23"
 QR_MIN_MODULE = 3  # dots per module; smaller does not scan reliably at 203 dpi
 
 
-class SampleV1(StrictModel):
-    """Fields of the ``sample_v1`` label. Only ``sample_id`` is required."""
+class SampleV2(StrictModel):
+    """Fields of the ``SDL2_Samples_v2`` label. Only ``sample_id`` is required."""
 
     sample_id: Line
     user: Line | None = None
     date: datetime.date | None = None  # Defaults to the service host's local date at render time.
-    project: Line | None = None
-    experiment: Line | None = None
-    state: Line | None = None  # e.g. "Solid", "Liquid"
-    storage: Line | None = None  # e.g. "Dry, Argon"
-    quantity: Line | None = None  # e.g. "25 mg", "2.5 mL"
+    project: Line | None = None  # may wrap onto a second line
+    state: Literal["Solid", "Liquid"] | None = None  # "solid" / "liquid" in any case
+    location: Line | None = None  # where the sample is kept, e.g. "LM472 desiccator"
     qr_payload: Annotated[str, StringConstraints(min_length=1, max_length=120)] | None = None
+
+    @field_validator("state", mode="before")
+    @classmethod
+    def _state_case(cls, value):
+        return value.strip().capitalize() if isinstance(value, str) else value
 
 
 def _font(size):
     return ImageFont.load_default(size=size)
 
 
-def _fitted(draw, text, size, width, stroke=0):
+def _fitted(draw, text, size, width):
     """Largest font at or below ``size`` that keeps ``text`` within ``width``."""
     for candidate in range(size, 9, -1):
         font = _font(candidate)
-        if draw.textlength(text, font=font) + 2 * stroke <= width:
+        if draw.textlength(text, font=font) <= width:
             return font
     raise ValueError(f"{text!r} does not fit legibly; shorten it")
+
+
+def _wrapped(draw, text, size, first_width, second_width):
+    """Largest font that fits ``text`` on one line, or on two when it must wrap.
+
+    Breaks after a space or hyphen when one is available, otherwise mid-word. Returns
+    the font and one or two lines; text too long for two legible lines is refused.
+    """
+    for candidate in range(size, 9, -1):
+        font = _font(candidate)
+
+        def fits(part, width, font=font):
+            return draw.textlength(part, font=font) <= width
+
+        if fits(text, first_width):
+            return font, [text]
+        cuts = [i for i in range(len(text) - 1, 0, -1) if fits(text[:i].rstrip(), first_width)]
+        natural = [i for i in cuts if text[i - 1] in " -"]
+        for cut in natural + cuts:
+            rest = text[cut:].lstrip()
+            if fits(rest, second_width):
+                return font, [text[:cut].rstrip(), rest]
+    raise ValueError(f"{text!r} does not fit legibly on two lines; shorten it")
 
 
 def _qr(payload):
@@ -70,7 +100,7 @@ def _qr(payload):
     return code.make_image().convert("L").resize((side, side), Image.NEAREST), module
 
 
-def render_sample_v1(fields: SampleV1, size):
+def render_sample(fields: SampleV2, size):
     width, height = size
     image = Image.new("L", size, 255)
     draw = ImageDraw.Draw(image)
@@ -92,44 +122,54 @@ def render_sample_v1(fields: SampleV1, size):
             y += 20
 
     y = MARGIN + mark.height + 5
-    # The default face has no bold cut; a one-dot stroke gives the ID its weight.
-    font = _fitted(draw, fields.sample_id, 22, text_width, stroke=1)
-    draw.text((MARGIN + 1, y), fields.sample_id, font=font, fill=0, stroke_width=1, stroke_fill=0)
-    y += 27
-    for line in (fields.project, fields.experiment):
-        if line:
-            draw.text((MARGIN, y), line, font=_fitted(draw, line, 15, text_width), fill=0)
-            y += 18
+    font = _fitted(draw, fields.sample_id, 22, text_width)
+    draw.text((MARGIN, y), fields.sample_id, font=font, fill=0)
+    top = y + 30
+    bottom = height - MARGIN - 1
 
-    top = max(y, MARGIN + code.height) + 4
-    box_right = width - MARGIN - 1
-    handling = [
-        (caption, value)
-        for caption, value in (
-            ("STATE", fields.state),
-            ("STORE", fields.storage),
-            ("QTY", fields.quantity),
-        )
-        if value
-    ]
-    if handling:
-        column_x = code_x + 2 * module
-        box_right = column_x - 8
-        row_y = top
-        for caption, value in handling:
-            draw.text((column_x, row_y), caption, font=_font(10), fill=0)
-            font = _fitted(draw, value, 17, width - MARGIN - column_x, stroke=1)
-            draw.text(
-                (column_x + 1, row_y + 11),
-                value,
-                font=font,
-                fill=0,
-                stroke_width=1,
-                stroke_fill=0,
-            )
-            row_y += 38
-    draw.rectangle((MARGIN, top, box_right, height - MARGIN - 1), outline=0, width=2)
+    # Left: a tall structure window. Right, below the QR: everything about the sample.
+    box_right = MARGIN + BOX_WIDTH - 1
+    draw.rectangle((MARGIN, top, box_right, bottom), outline=0, width=2)
     draw.text((MARGIN + 6, top + 4), "Structure", font=_font(11), fill=0)
+
+    column_x = box_right + 9
+    right = width - MARGIN - 4
+    y = max(top, MARGIN + code.height + 4)
+    caption_font = _font(15)
+
+    def caption_end(caption):
+        return column_x + 5 + round(draw.textlength(f"{caption}:", font=caption_font))
+
+    # One row each, "State: Solid": the caption leads, the value follows in a lighter size.
+    # Only the project may wrap; its second row starts back at the column edge.
+    rows = []
+    if fields.project:
+        font, parts = _wrapped(
+            draw, fields.project, 14, right - caption_end("Project"), right - column_x
+        )
+        rows.append(("Project", parts[0], font))
+        rows.extend((None, part, font) for part in parts[1:])
+    for caption, value in (
+        ("State", fields.state),
+        ("Location", fields.location),
+    ):
+        if value:
+            rows.append((caption, value, _fitted(draw, value, 14, right - caption_end(caption))))
+    # Footer: which layout printed this label, so an old label can be read correctly later.
+    footer = f"{SAMPLE_NAME}  {SAMPLE_REVISED}"
+    draw.text((width - MARGIN, bottom + 1), footer, font=_font(10), fill=0, anchor="rd")
+    if rows:
+        row = min(26, (bottom - 11 - y) // len(rows))
+        for caption, value, font in rows:
+            baseline = y + row - 6
+            value_x = column_x
+            if caption:
+                draw.text(
+                    (column_x, baseline), f"{caption}:", font=caption_font, fill=0, anchor="ls"
+                )
+                value_x = caption_end(caption)
+            draw.text((value_x, baseline), value, font=font, fill=0, anchor="ls")
+            y += row
 
     output = io.BytesIO()
     image.convert("1", dither=Image.Dither.NONE).save(output, format="PNG")
@@ -142,6 +182,7 @@ class Template:
     description: str
     fields: type[StrictModel]
     render: Callable
+    revised: str  # date of this layout, as printed in the footer
     min_width_px: int
     min_height_px: int
 
@@ -150,15 +191,17 @@ TEMPLATES = {
     template.name: template
     for template in [
         Template(
-            name="sample_v1",
+            name=SAMPLE_NAME,
             description=(
-                "Sample label: AC mark, user, date, bold human-readable sample ID, optional "
-                "project and experiment, QR of the sample ID at top right, optional state / "
-                "storage / quantity at bottom right, and an empty box for a hand-drawn "
-                "structure. Designed for 50 x 30 mm stock on the B1."
+                "Sample label: AC mark, user, date, large human-readable sample ID, QR of the "
+                "sample ID at top right, a tall empty box at bottom left for a hand-drawn "
+                "structure, and beside it optional Project (up to two lines), State (Solid or "
+                "Liquid) and Location lines, with the template name and date in the bottom "
+                "right corner. Designed for 50 x 30 mm stock on the B1. Replaces sample_v1."
             ),
-            fields=SampleV1,
-            render=render_sample_v1,
+            fields=SampleV2,
+            render=render_sample,
+            revised=SAMPLE_REVISED,
             min_width_px=384,
             min_height_px=232,
         )

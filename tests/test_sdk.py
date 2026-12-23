@@ -39,9 +39,9 @@ async def test_real_sdk_claims_discovery_and_wrapper(tmp_path):
                 stock = await printer.label_info()
                 assert stock["simulated"] and stock["rfid"]["barcode"] == "SIMULATED"
                 assert "printer.print" in (await client.status()).allowed_actions
-                assert [t["name"] for t in await printer.templates()] == ["sample_v1"]
+                assert [t["name"] for t in await printer.templates()] == ["SDL2_Samples_v2"]
                 with pytest.raises(BadRequest, match="needs at least"):
-                    await printer.render_template("sample_v1", {"sample_id": "S-1"}, 12.5, 30)
+                    await printer.render_template("SDL2_Samples_v2", {"sample_id": "S-1"}, 12.5, 30)
                 result = await printer.print_label(request())
                 await app.state.service.task
                 assert app.state.service.journal.get(result["job_id"]).state == "simulated"

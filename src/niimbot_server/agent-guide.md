@@ -45,10 +45,16 @@ have a human review that exact image and digest, then submit `label.request` onc
 the claimed `printer.print`. Every render has a new job ID: re-rendering to replace an
 uncertain job is a new physical print, so reconcile first.
 
-`sample_v1` (B1, 50 x 30 mm stock; needs at least 384 x 232 dots): AC mark, user, date,
-bold human-readable `sample_id`, optional `project` and `experiment`, a QR code at top
-right, optional `state` / `storage` / `quantity` at bottom right, and an empty box for a
-hand-drawn structure. Only `sample_id` is required; `date` defaults to the service host's
+`SDL2_Samples_v2` (B1, 50 x 30 mm stock; needs at least 384 x 232 dots): AC mark, user, date,
+large human-readable `sample_id`, a QR code at top right, a tall empty box at bottom left
+(about 22 x 19 mm) for a hand-drawn structure, and beside it captioned lines for the
+optional `project`, `state` and `location`, printed as `Project: ...`, `State: Solid`
+and so on. `project` may wrap onto a second line; the others are one line. `state` is
+`Solid` or `Liquid` only (any case); `location` is where the sample is kept, not storage
+conditions. There are no experiment or quantity fields: the experiment belongs in the
+sample ID, and a quantity changes after printing. The template name and its layout date are
+printed in the bottom right corner. `SDL2_Samples_v2` replaces `sample_v1`, which is no longer served.
+Only `sample_id` is required; `date` defaults to the service host's
 local date. Each text field is one line of at most 48 characters. The QR encodes
 `qr_payload`, or `sample_id` when omitted; encode a record identifier, not record data.
 Text that cannot fit legibly, an over-long QR payload, stock that is too small and unknown

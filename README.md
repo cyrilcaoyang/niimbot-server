@@ -94,16 +94,17 @@ submitted once through the claimed `printer.print`.
 
 ```python
 rendered = await printer.render_template(
-    "sample_v1",
-    {"sample_id": "S-0001", "user": "A. Chemist", "state": "Solid", "quantity": "25 mg"},
+    "SDL2_Samples_v2",
+    {"sample_id": "S-0001", "user": "A. Chemist", "state": "Solid", "location": "Fridge 2"},
     width_mm=50,
     length_mm=30,
 )
 ```
 
-`sample_v1` is a 50 x 30 mm B1 sample label: AC mark, user, date, bold sample ID, optional
-project/experiment, QR code of the ID, optional state/storage/quantity and a box for a
-hand-drawn structure. Field rules and refusals are in the
+`SDL2_Samples_v2` is a 50 x 30 mm B1 sample label: AC mark, user, date, large sample ID, QR code
+of the ID, a tall box for a hand-drawn structure, and beside it optional
+Project (up to two lines), State (Solid or Liquid) and Location lines, and the template
+name in the corner. Field rules and refusals are in the
 [operating guide](src/niimbot_server/agent-guide.md#label-templates). Add a layout by
 registering a `Template` in `src/niimbot_server/templates.py` with tests.
 
