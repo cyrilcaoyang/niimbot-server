@@ -143,6 +143,7 @@ class PowerSetting(StrictModel):
 class TemplateInfo(StrictModel):
     name: str
     description: str
+    revised: str
     min_width_px: int
     min_height_px: int
     fields_schema: dict[str, Any]

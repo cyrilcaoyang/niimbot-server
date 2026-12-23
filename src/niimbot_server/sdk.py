@@ -2,7 +2,13 @@
 
 from uuid import UUID
 
-from .models import Job, PowerSetting, PrintRequest
+from pydantic import RootModel
+
+from .models import Job, PowerSetting, PrintRequest, TemplateInfo
+
+
+class TemplateList(RootModel[list[TemplateInfo]]):
+    pass
 
 
 class NiimbotClient:
@@ -43,7 +49,9 @@ class NiimbotClient:
 
     async def templates(self):
         """Named label layouts and their field schemas. Needs no claim; no printer I/O."""
-        return await self.client.command("/templates", method="GET")
+        # Not ``command(method="GET")``: older lab-skills revisions have no ``method`` argument.
+        listed = await self.client._fetch_envelope("/templates", TemplateList, label="templates")
+        return listed.model_dump(mode="json")
 
     async def render_template(self, name, fields, width_mm, length_mm, *, copies=1, density=3):
         """Render a preview for human review. Needs no claim and submits nothing.
